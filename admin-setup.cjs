@@ -3,8 +3,8 @@
 const {openStore}=require('./local.cjs');
 const crypto=require('node:crypto');
 const path=require('node:path');
-const fs=require('node:fs');
-const readline=require('node:readline/promises');
+const fs=require('node:fs');  
+const readline=require('node:readline/promises'); 
 const {Writable}=require('node:stream');
 const net=require('node:net');
 function createFirstAdmin(store,email,password) {
