@@ -1,0 +1,12 @@
+{
+  "name": "sonar-campus",
+  "version": "3.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "node run.cjs",
+    "start": "node run.cjs",
+    "mongodb": "node run.cjs --mongo",
+    "live": "npm --prefix server start",
+    "test": "node --test"
+  }
+}

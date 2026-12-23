@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Transport desk · SONAR</title>
+  <link rel="icon" href="assets/sonar.svg">
+  <link rel="stylesheet" href="portal.css">
+  <link rel="stylesheet" href="admin.css">
+  <script src="mode.js"></script>
+  <script defer src="js/visuals.js"></script>
+  <script defer src="js/service.js"></script>
+  <script defer src="js/routes.js"></script>
+  <script defer src="admin.js"></script>
+</head>
+<body>
+  <header id="header">
+    <div class="wrap navbar">
+      <a class="brand" href="#fleet"><img src="assets/sonar.svg" width="42" height="42" alt="">SONAR <small>Admin</small></a>
+      <nav id="sections" aria-label="Administration"></nav>
+      <div class="head-end">
+        <a href="index.html#/" class="link" id="student-link">Student portal</a>
+        <button type="button" id="logout" hidden>Sign out</button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap block">
+    <p id="loading" role="status">Checking administrator access…</p>
+    <div id="desk" hidden>
+      <div class="row view-title">
+        <div><div class="eyebrow" id="eyebrow">KIET Campus</div><h1 id="heading">Fleet overview</h1></div>
+        <button type="button" class="btn primary" id="add">Add bus</button>
+      </div>
+      <div role="status" id="feedback" hidden></div>
+      <div id="summary"></div>
+      <section class="panel directory">
+        <div class="row tools">
+          <h2 id="section-name">Bus fleet</h2>
+          <label class="finder"><span id="find-icon"></span><input type="search" id="search" placeholder="Search buses" aria-label="Search directory"></label>
+        </div>
+        <div id="records"></div>
+      </section>
+      <div class="row meta"><span id="account"></span><button id="refresh" title="Refresh data"></button></div>
+    </div>
+  </main>
+  <dialog id="editor" aria-labelledby="editor-title"><form id="edit-form"></form></dialog>
+  <div id="toast" hidden role="status"></div>
+</body>
+</html>

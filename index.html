@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7f6ef">
+  <meta name="description" content="Explore KIET campus bus routes, see departure times and track your ride with SONAR.">
+  <title>SONAR · KIET campus transit</title>
+  <link rel="icon" href="assets/sonar.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/DMSans_700Bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="assets/leaflet/leaflet.css">
+  <link rel="stylesheet" href="portal.css">
+  <script src="mode.js"></script>
+  <script defer src="assets/leaflet/leaflet.min.js"></script>
+  <script defer src="js/service.js"></script>
+  <script defer src="js/routes.js"></script>
+  <script defer src="js/visuals.js"></script>
+  <script defer src="js/roads.js"></script>
+  <script defer src="js/playback.js"></script>
+  <script defer src="js/tracker.js"></script>
+  <script defer src="js/portal.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header id="header"></header>
+  <aside id="service-updates" aria-label="Service updates" aria-live="polite" hidden></aside>
+  <main id="main" tabindex="-1"><p class="wrap loading">Loading campus routes…</p></main>
+  <dialog id="preferences" aria-labelledby="settings-title"></dialog>
+  <footer id="footer"></footer>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>Enable JavaScript to open SONAR.</noscript>
+</body>
+</html>

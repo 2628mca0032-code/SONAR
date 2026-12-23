@@ -1,0 +1,7 @@
+node_modules/
+server/.env
+.env
+data/
+
+.jwt-secret
+.env.*.tmp

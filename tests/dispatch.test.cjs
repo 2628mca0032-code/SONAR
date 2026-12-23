@@ -1,0 +1,118 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {createService,openStore}=require('../local.cjs');
+const {createFirstAdmin}=require('../admin-setup.cjs');
+const Transit=require('../js/routes.js');
+const Board=require('../js/service.js');
+const {plan}=require('../dispatch.cjs');
+async function fixture(t){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sonar-dispatch-'));
+  t.after(()=>fs.rmSync(dir,{force:true,recursive:true}));
+  const store=openStore(dir),handle=createService(store);
+  const call=(token,method,url,body={})=>handle({method,headers:{authorization:'Bearer '+token}},url,body);
+  const login={email:'transport@example.invalid',password:'temporary-test-value'};
+  createFirstAdmin(store,login.email,login.password);
+  const operator=await call('','POST','/auth/login',login);
+  assert.equal(operator.user.role,'admin');
+  const admin=(...args)=>call(operator.token,...args);
+  const change=(b,action,options={})=>admin('PATCH','/buses/'+b._id,{action,...options});
+  const spare=async(n='05')=>(await admin('POST','/buses',{busNumber:'BUS-'+n,plate:'TEST-'+n,capacity:54,driver:'Test driver',routeId:''})).bus;
+  const publicRoutes=async()=>Transit.fromAPI(store.data.routes,(await call('','GET','/buses/service')).buses);
+  return {dir,store,call,admin,change,spare,publicRoutes,first:store.data.buses[0],second:store.data.buses[1]};
+}
+test('Admin creation is local only. Student and visitor cannot dispatch or read history',async t=>{
+  const {store,call,first}=await fixture(t);
+  assert.throws(()=>createFirstAdmin(store,'other@example.invalid','unique-local-pass'));
+  const {token}=await call('','POST','/auth/register',{role:'admin',name:'Student One',roll:'R01',email:'one@example.invalid',phone:'0000000000',password:'test-value',routeId:'R1',stop:'Morta',department:'BCA'});
+  for(const [key,status] of [['',401],[token,403]]){
+    await assert.rejects(call(key,'POST','/buses',{}),{status});
+    await assert.rejects(call(key,'GET','/buses/history'),{status});
+    await assert.rejects(call(key,'PATCH','/buses/'+first._id,{action:'incident'}),{status});
+    await assert.rejects(call(key,'DELETE','/buses/'+first._id),{status});
+  }
+});
+test('Reported minutes shift pickup timing, persist after restart and clear with restoration',async t=>{
+  const {first,dir,change,publicRoutes,admin}=await fixture(t);
+  await assert.rejects(change(first,'delay',{delayMinutes:0}),{status:400});
+  await assert.rejects(change(first,'delay',{delayMinutes:-5}),{status:400});
+  await change(first,'delay',{delayMinutes:12,serviceNote:'Heavy traffic'});
+  let [r]=await publicRoutes();
+  assert.equal(Transit.snapshot(r,r.buses[0],458,new Map()).next,0);
+  assert.equal(Transit.snapshot(r,r.buses[0],458,new Map()).shift,12);
+  assert.match(Board.notices(r)[0].title,/12 min/);
+  assert.match(Board.notices(r)[0].body,/Heavy traffic/);
+  assert.equal(openStore(dir).data.buses[0].delayMinutes,12);
+  await assert.rejects(change(first,'restore',{revision:0}),{status:409});
+  await change(first,'restore');
+  [r]=await publicRoutes();
+  assert.equal(Board.notices(r).length,0);
+  assert.equal(Transit.snapshot(r,r.buses[0],458,new Map()).shift,0);
+  assert.deepEqual((await admin('GET','/buses/history')).events.map(e=>e.type),['restored','delay']);
+});
+test('Incident clears GPS, blocks further updates and sends a replacement notice for the correct route',async t=>{
+  const {first,dir,admin,change,publicRoutes,spare,call}=await fixture(t);
+  const endpoint='/buses/'+first._id+'/location';
+  const coords={latitude:28.6643,longitude:77.4235};
+  await admin('POST',endpoint,coords);
+  await change(first,'incident',{serviceNote:'Mechanical fault'});
+  const [held]=await publicRoutes();
+  assert.equal(Transit.snapshot(held,held.buses[0],455,new Map()).held,true);
+  assert.match(Board.notices(held)[0].body,/Mechanical fault/);
+  assert.equal((await admin('GET','/buses/locations/latest')).locations.length,0);
+  await assert.rejects(admin('POST',endpoint,coords),{status:409});
+  const replacement=await spare();
+  assert.equal((await publicRoutes()).length,4);
+  assert.equal((await call('','GET','/buses/service')).buses.length,4);
+  await change(first,'replace',{spareId:replacement._id,delayMinutes:8,serviceNote:'Wait at your stop.'});
+  const [route]=await publicRoutes();
+  const {title,body}=Board.notices(route)[0];
+  assert.match(title,/BUS-05 is on the way/);assert.match(body,/BUS-01.*8 min.*Wait/);
+  assert.equal(route.buses.length,1);assert.equal(route.buses[0].busNumber,'BUS-05');
+  assert(!('driver' in route.buses[0]||'plate' in route.buses[0]||'latitude' in route.buses[0]));
+  const persisted=openStore(dir).data;
+  assert.equal(persisted.buses[0].routeId,'');
+  assert.equal(persisted.buses[0].status,'Out of Service');
+  assert.equal(persisted.events[0].type,'replacement');
+  await change(first,'restore');
+  assert(Board.spare((await admin('GET','/buses')).buses[0]));
+  await change(replacement,'restore');
+  assert.equal(Board.notices((await publicRoutes())[0]).length,0);
+});
+test('A spare cannot be assigned twice and a rejected swap never strands the original bus',async t=>{
+  const {first,second,admin,change,publicRoutes,spare}=await fixture(t);
+  const free=await spare();
+  await assert.rejects(change(first,'incident',{spareId:second._id}),{status:409});
+  assert.equal((await admin('GET','/buses')).buses[0].status,'Active');
+  const outcomes=await Promise.allSettled([first,second].map(b=>change(b,'incident',{spareId:free._id})));
+  assert.equal(outcomes.filter(o=>o.status==='fulfilled').length,1);
+  assert.equal(outcomes.find(o=>o.status==='rejected').reason.status,409);
+  const lines=await publicRoutes();
+  assert.equal(lines[0].buses[0].busNumber,'BUS-05');
+  assert.equal(lines[1].buses[0].busNumber,'BUS-02');
+  assert.equal(lines.filter(r=>Board.notices(r).length).length,1);
+});
+test('Adding, editing, releasing, assigning and removing spares does not create phantom routes',async t=>{
+  const {spare,admin,change,publicRoutes,first}=await fixture(t);
+  const b=await spare();
+  await assert.rejects(spare(),{status:409});
+  await assert.rejects(change(b,'assign',{routeId:'R9'}),{status:400});
+  await change(b,'edit',{capacity:40,driver:'Other operator'});
+  await change(b,'assign',{routeId:'R1'});
+  assert.equal((await publicRoutes())[0].buses.length,2);
+  await change(b,'release');
+  await admin('DELETE','/buses/'+b._id);
+  await admin('DELETE','/buses/'+first._id);
+  const lines=await publicRoutes();
+  assert.equal(lines.length,4);assert(lines[0].unassigned);
+  assert.equal(Board.notices(lines[0])[0].title,'No bus assigned');
+  assert(Transit.snapshot(lines[0],undefined,440,new Map()).off);
+});
+test('Dispatch accepts legacy assigned buses without a revision and preserves unedited rows',()=>{
+  const buses=[{_id:'a',busNumber:'A',status:'Active',routeId:'R1'},{_id:'b',busNumber:'B',routeId:'',status:'Available'}];
+  const change=plan({buses,routes:[{routeId:'R1'}]},{verb:'PATCH',id:'a',body:{action:'incident',spareId:'b',revision:0}});
+  assert.equal(change.changed[0].routeId,'R1');
+  assert.equal(change.changed[0].replacementFor,'A');
+  assert.equal(buses[0].status,'Active');
+  assert.deepEqual(change.events.map(e=>e.type),['replacement','incident']);
+});
